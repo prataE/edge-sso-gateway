@@ -1,0 +1,43 @@
+version: 1
+listen: 127.0.0.1:18082
+unknown_host_status: 404
+pending_domains: [offline.relay.edge.example.test]
+identity:
+  trusted_proxies: [127.0.0.1/32]
+  oidc:
+    issuer: https://auth.example.com
+    client_id: edge-gateway
+    client_secret_file: /etc/edge-sso/oidc-client-secret
+    redirect_uri: https://sso.edge.example.test/_sso/callback
+    jwks_url: https://auth.example.com/jwks.json
+    jwks_cache:
+      file: /var/lib/edge-sso/jwks.json
+      startup_timeout: 5s
+      refresh_interval: 10m
+      ttl: 1h
+      unknown_kid_cooldown: 10s
+    session:
+      file: /var/lib/edge-sso/sessions.db
+      cookie_name: __Host-edge_session
+      absolute_ttl: 8h
+      idle_ttl: 30m
+      refresh_before_expiry: 5m
+    revocation_snapshot:
+      url: https://auth.example.com/_sso/snapshot-v2
+      key_file: /etc/edge-sso/snapshot-key
+      file: /var/lib/edge-sso/revocation.json
+      scope: edge-example
+      domain_suffix: .edge.example.test
+applications:
+  - id: device1
+    domain: device1.relay.edge.example.test
+    upstream: https://backend.example.com
+    allowed_users: [admin]
+    auth: {type: bearer, credential_ref: device1-token}
+    strip_query: [token]
+    login_url: https://auth.example.com/
+    oidc_device_token_compat: true
+    routes:
+      - {path: /api/auth/login, methods: [POST], mode: client_token}
+      - {path: /api/auth/logout, methods: [POST], mode: client_token}
+      - {path: '/**', mode: oidc_sso}

@@ -1,0 +1,6 @@
+version: 1
+scope: edge-example
+domain_suffix: .edge.example.test
+default_allowed_users: [admin]
+default_allowed_groups: []
+domain_overrides: {}

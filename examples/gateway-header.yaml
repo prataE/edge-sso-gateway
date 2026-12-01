@@ -1,0 +1,12 @@
+version: 1
+listen: 127.0.0.1:18082
+identity:
+  header: Remote-User
+  allowed_users: [admin]
+  trusted_proxies: [127.0.0.1/32]
+applications:
+  - id: example-app
+    domain: app.edge.example.test
+    upstream: http://127.0.0.1:8080
+    auth: {type: bearer, credential_ref: example-app-token}
+    routes: [{path: '/**', mode: sso}]

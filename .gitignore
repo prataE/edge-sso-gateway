@@ -1,0 +1,10 @@
+build/
+*.exe
+*.enc
+*.pem
+*.key
+*.env
+.env.*
+*.csv
+*.db
+.DS_Store

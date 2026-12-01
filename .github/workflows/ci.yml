@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Validate examples
+        run: |
+          go run ./cmd/sso-gateway --config examples/gateway-oidc.yaml config validate
+          go run ./cmd/sso-gateway --config examples/gateway-header.yaml config validate
+      - name: Cross-compile
+        run: |
+          mkdir -p build
+          for arch in amd64 arm64; do
+            for component in sso-gateway sso-snapshot-publisher; do
+              CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "build/$component-linux-$arch" "./cmd/$component"
+            done
+          done

@@ -576,3 +576,21 @@ func TestClientTokenMode(t *testing.T) {
 		t.Fatalf("tls plain cookie rename = %d cookies %v", w.Code, seen3.cookies)
 	}
 }
+
+func TestStripQueryPreservesComboURL(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{"combo", "?@scope/pkg-a/client.js,@scope/pkg-b/client.js&rev=abc123", "?@scope/pkg-a/client.js,@scope/pkg-b/client.js&rev=abc123"},
+		{"remove credentials", "?@scope/pkg/client.js&token=secret&rev=abc123&%74oken=secret", "?@scope/pkg/client.js&rev=abc123"},
+		{"empty after filtering", "token=secret", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := &url.URL{Path: "/plugins/", RawQuery: tc.raw, ForceQuery: true}
+			stripQuery(target, []string{"token"})
+			if target.RawQuery != tc.want || target.ForceQuery {
+				t.Fatalf("query = %q, ForceQuery = %t; want %q, false", target.RawQuery, target.ForceQuery, tc.want)
+			}
+		})
+	}
+}

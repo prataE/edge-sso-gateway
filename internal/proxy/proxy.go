@@ -584,15 +584,22 @@ func (app *appProxy) translateTokenCookie(req *http.Request) {
 }
 
 func stripQuery(target *url.URL, keys []string) {
-	if len(keys) == 0 {
+	target.ForceQuery = false
+	if len(keys) == 0 || target.RawQuery == "" {
 		return
 	}
-	query := target.Query()
-	for _, key := range keys {
-		query.Del(key)
+	// Keep the raw syntax of unrelated parameters (including combo asset URLs).
+	segments := strings.Split(target.RawQuery, "&")
+	kept := segments[:0]
+	for _, segment := range segments {
+		rawKey, _, _ := strings.Cut(segment, "=")
+		decoded, err := url.QueryUnescape(rawKey)
+		if slices.Contains(keys, rawKey) || (err == nil && slices.Contains(keys, decoded)) {
+			continue
+		}
+		kept = append(kept, segment)
 	}
-	target.RawQuery = query.Encode()
-	target.ForceQuery = false
+	target.RawQuery = strings.Join(kept, "&")
 }
 
 var downloadToken = regexp.MustCompile(`(/api/subscriptions/)[^/]+(/config\.yaml(?:/|$))`)

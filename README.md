@@ -35,3 +35,15 @@ build/sso-gateway --config /etc/edge-sso/gateway.yaml --vault /var/lib/edge-sso/
 `credential set` prompts on a terminal or reads from stdin. Use `sso-gateway --help` for credential, session and revocation commands. Validate login, logout, authorization and native clients in your own staging environment before deploying.
 
 Released under the [MIT License](LICENSE).
+
+## Central control plane
+
+`sso-control-plane` aggregates private Node Admin APIs, expands enrollment presets, and can submit revocation commands to a local snapshot publisher. The nodes still enforce their own upstream and route policy and verify credentials before publication. See [example configuration](examples/control-plane.yaml).
+
+```sh
+go build ./cmd/sso-control-plane
+./sso-control-plane --config /etc/sso-control-plane/config.yaml validate
+./sso-control-plane --config /etc/sso-control-plane/config.yaml serve
+```
+
+The loopback UI trusts one configured identity header from its local SSO proxy. Keep the loopback boundary restricted to trusted local processes and configure the proxy to discard inbound identity headers. The separate private API listener requires its own Bearer token for `/api/v1/` and Streamable HTTP `/mcp`; keep private HTTP on loopback or an encrypted private network. For local MCP clients, `mcp-stdio` uses the same node credentials directly; treat permission to run it and read its config as management access. Token files should be mode `0600`. Do not expose the management API or the snapshot socket to the public internet.

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Edge SSO Gateway · Control plane</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="banner">
+    <div class="wrap masthead">
+      <div><p class="eyebrow">EDGE SSO GATEWAY</p><h1>Control plane</h1></div>
+      <p id="identity">Checking identity…</p>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <noscript>This console requires JavaScript. No third-party scripts are used.</noscript>
+    <p id="notice" class="notice" role="status" aria-atomic="true"></p>
+    <section aria-labelledby="nodes-title">
+      <div class="heading"><h2 id="nodes-title">Nodes</h2><button id="refresh" type="button">Refresh</button></div>
+      <div class="filters">
+        <label>Filter nodes <input id="node-search" type="search" placeholder="Name, ID, or domain suffix"></label>
+        <label>Availability <select id="node-status"><option value="all">All nodes</option><option value="online">Online</option><option value="offline">Offline</option></select></label>
+        <label>Mode <select id="node-mode"><option value="all">All modes</option></select></label>
+      </div>
+      <div id="nodes" class="node-grid"></div>
+    </section>
+    <section id="applications" aria-labelledby="apps-title" hidden>
+      <div class="heading"><div><p class="eyebrow">SELECTED NODE</p><h2 id="apps-title"></h2></div><button id="add" type="button" class="primary">Add application</button></div>
+      <label>Filter applications <input id="app-search" type="search" placeholder="ID, domain, or auth type"></label>
+      <div class="table-scroll" id="app-table" hidden>
+        <table><thead><tr><th scope="col">Application</th><th scope="col">Upstream</th><th scope="col">Authentication</th><th scope="col">Actions</th></tr></thead><tbody id="apps"></tbody></table>
+      </div>
+      <p id="apps-empty"></p>
+      <h3>Pending domains</h3>
+      <ul id="pending" class="pending"></ul>
+    </section>
+    <section aria-labelledby="revoke-title" class="danger-zone">
+      <h2 id="revoke-title">Session revocation</h2>
+      <p>Revocation affects sign-ins across managed gateways. Confirm each action before sending it.</p>
+      <div class="actions"><button type="button" data-revoke="revoke-user">Revoke user sessions</button><button type="button" data-revoke="ban-kid">Ban signing key</button><button type="button" data-revoke="revoke-all" class="danger">Revoke all sessions</button></div>
+    </section>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="app-form" method="dialog" autocomplete="off">
+      <h2 id="editor-title">Add application</h2>
+      <p id="editor-context"></p>
+      <div class="fields">
+        <label>Preset <select id="preset" name="preset" required></select></label>
+        <label>Application ID <input name="id" required maxlength="128"></label>
+        <label>Domain <input name="domain" required placeholder="app.example.com"></label>
+        <label>Upstream <input name="upstream" type="url" required placeholder="http://127.0.0.1:8080"></label>
+        <label>Credential reference <input name="credential_ref" spellcheck="false"></label>
+        <label>Credential <input name="credential" type="password" autocomplete="new-password" aria-describedby="credential-help"></label>
+        <label>Cookie name <input name="cookie" spellcheck="false"></label>
+        <label>Forward user header <input name="forward_user_header" spellcheck="false"></label>
+        <label>Test path <input name="test_path" placeholder="/healthz"></label>
+        <label>Expected test status <input name="test_status" type="number" min="100" max="599"></label>
+      </div>
+      <p id="credential-help" class="muted">Enter only a new credential. To replace a credential without changing the application, use Rotate.</p>
+      <details id="advanced">
+        <summary>Advanced application and auth settings</summary>
+        <p class="muted">JSON objects only. Do not put credentials in these fields. The credential field above is sent separately.</p>
+        <label>Application options <textarea name="app" rows="4" spellcheck="false" placeholder="{}"></textarea></label>
+        <label>Authentication options <textarea name="auth" rows="4" spellcheck="false" placeholder="{}"></textarea></label>
+      </details>
+      <label class="checkbox"><input name="probe" type="checkbox"> Test upstream during preview</label>
+      <p id="preview-result" class="notice" role="status" aria-atomic="true"></p>
+      <div class="actions dialog-actions"><button type="button" id="editor-cancel">Close</button><button type="submit" id="preview">Preview</button><button type="button" id="publish" class="primary" disabled>Publish</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form id="confirm-form" method="dialog" autocomplete="off">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-description"></p>
+      <label id="confirm-input-wrap"><span id="confirm-label"></span><input id="confirm-input" spellcheck="false"></label>
+      <p id="confirm-result" class="notice" role="status" aria-atomic="true"></p>
+      <div class="actions dialog-actions"><button type="button" id="confirm-cancel" autofocus>Cancel</button><button type="submit" id="confirm-submit" class="danger">Confirm</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,17 @@
+version: 1
+ui_listen: 127.0.0.1:18093
+api_listen: 127.0.0.1:18094
+token_file: /etc/sso-control-plane/api-token
+allowed_users: [admin]
+user_header: Remote-User
+audit_log: /var/lib/sso-control-plane/audit.jsonl
+snapshot_publisher:
+  socket: /run/sso-snapshot-publisher/control.sock
+  scope: example-edge
+nodes:
+  - id: local
+    display_name: Local edge
+    domain_suffix: .example.test
+    url: http://127.0.0.1:18091
+    token_file: /etc/sso-control-plane/local-node-token
+    default_route_mode: sso

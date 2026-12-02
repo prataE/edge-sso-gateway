@@ -36,7 +36,7 @@ func Trusted(r *http.Request, settings config.Identity) bool {
 func Consume(r *http.Request, settings config.Identity, trusted bool) string {
 	values := r.Header.Values(settings.Header)
 	strip := append(slices.Clone(settings.StripHeaders), settings.Header, "Remote-User",
-		"Remote-Groups", "Remote-Name", "Remote-Email", "X-Test-User", "X-Original-URL",
+		"X-Auth-User", "Remote-Groups", "Remote-Name", "Remote-Email", "X-Test-User", "X-Original-URL",
 		"X-Original-Method", "X-Rewrite-URL", "X-Forwarded-User", "X-Real-IP")
 	for name := range r.Header {
 		normalized := strings.ReplaceAll(name, "_", "-")

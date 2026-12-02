@@ -1,8 +1,10 @@
 package proxy
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/base64"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -11,10 +13,13 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prataE/edge-sso-gateway/internal/auth"
@@ -29,11 +34,17 @@ const resumePath = "/_sso/resume"
 const pauseDuration = 30 * 24 * time.Hour
 
 type Gateway struct {
-	oidc              *oidcGateway
-	hosts             map[string]*appProxy
-	apps              map[string]*appProxy
-	identity          config.Identity
-	store             *vault.Store
+	oidc     *oidcGateway
+	routes   atomic.Pointer[routeTable]
+	identity config.Identity
+	store    *vault.Store
+	rt       http.RoundTripper
+	logger   *slog.Logger
+	reloadMu sync.Mutex
+}
+
+type routeTable struct {
+	hosts, apps       map[string]*appProxy
 	pending           map[string]bool
 	unknownHostStatus int
 }
@@ -65,14 +76,18 @@ func Transport() *http.Transport {
 }
 
 func New(cfg *config.Config, store *vault.Store, logger *slog.Logger, rt http.RoundTripper) *Gateway {
-	g := &Gateway{hosts: make(map[string]*appProxy), apps: make(map[string]*appProxy), identity: cfg.Identity, store: store}
-	g.pending = make(map[string]bool, len(cfg.PendingDomains))
+	g := &Gateway{identity: cfg.Identity, store: store, logger: logger, rt: rt}
+	g.routes.Store(g.buildRoutes(cfg, nil))
+	return g
+}
+
+func (g *Gateway) buildRoutes(cfg *config.Config, old *routeTable) *routeTable {
+	table := &routeTable{hosts: make(map[string]*appProxy), apps: make(map[string]*appProxy), pending: make(map[string]bool), unknownHostStatus: cfg.UnknownHostStatus}
 	for _, domain := range cfg.PendingDomains {
-		g.pending[domain] = true
+		table.pending[domain] = true
 	}
-	g.unknownHostStatus = cfg.UnknownHostStatus
-	if g.unknownHostStatus == 0 {
-		g.unknownHostStatus = http.StatusForbidden
+	if table.unknownHostStatus == 0 {
+		table.unknownHostStatus = http.StatusForbidden
 	}
 	private := map[string]bool{pauseCookie: true, "authelia_session": true, "codexhost_token": true, "__Host-codexhost_token": true}
 	if cfg.Identity.OIDC != nil {
@@ -93,10 +108,18 @@ func New(cfg *config.Config, store *vault.Store, logger *slog.Logger, rt http.Ro
 	}
 	for i := range cfg.Applications {
 		cfgApp := &cfg.Applications[i]
-		app := &appProxy{config: cfgApp, logger: logger.With("app", cfgApp.ID), base: auth.TransportForApp(rt, cfgApp), store: store, privateCookies: private}
-		app.client = auth.NewClient(cfgApp, app.logger, rt)
+		app := &appProxy{config: cfgApp, logger: g.logger.With("app", cfgApp.ID), base: auth.TransportForApp(g.rt, cfgApp), store: g.store, privateCookies: private}
+		app.client = auth.NewClient(cfgApp, app.logger, g.rt)
 		if cfgApp.Auth.Type == "api_login" {
-			app.session = session.New(app.client, store)
+			if old != nil {
+				prev := old.apps[cfgApp.ID]
+				if prev != nil && prev.session != nil && prev.config.Domain == cfgApp.Domain && prev.config.Upstream == cfgApp.Upstream && prev.config.UpstreamHost == cfgApp.UpstreamHost && prev.config.UpstreamTLSServerName == cfgApp.UpstreamTLSServerName && reflect.DeepEqual(prev.config.Auth, cfgApp.Auth) {
+					app.session = prev.session
+				}
+			}
+			if app.session == nil {
+				app.session = session.New(app.client, g.store)
+			}
 		}
 		app.sso, app.pass, app.public = app.reverseProxy("sso"), app.reverseProxy("passthrough"), app.reverseProxy("public")
 		for _, route := range cfgApp.Routes {
@@ -105,13 +128,35 @@ func New(cfg *config.Config, store *vault.Store, logger *slog.Logger, rt http.Ro
 				break
 			}
 		}
-		g.hosts[cfgApp.Domain], g.apps[cfgApp.ID] = app, app
+		table.hosts[cfgApp.Domain], table.apps[cfgApp.ID] = app, app
 	}
-	return g
+	return table
+}
+
+// Reload swaps an already validated registry without replacing identity state.
+func (g *Gateway) Reload(cfg *config.Config) error {
+	g.reloadMu.Lock()
+	defer g.reloadMu.Unlock()
+	if !reflect.DeepEqual(cfg.Identity, g.identity) {
+		return errors.New("reload cannot change identity settings")
+	}
+	g.routes.Store(g.buildRoutes(cfg, g.routes.Load()))
+	return nil
+}
+
+func (g *Gateway) OIDCStatus() (bool, int64) {
+	if g.oidc == nil {
+		return false, 0
+	}
+	s := g.oidc.rev.Current()
+	if s == nil {
+		return false, 0
+	}
+	return s.Fresh(time.Now()), s.Version
 }
 
 func (g *Gateway) Session(id string, clear bool) (string, bool) {
-	app := g.apps[id]
+	app := g.routes.Load().apps[id]
 	if app == nil || app.session == nil {
 		return "", false
 	}
@@ -138,13 +183,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleCallback(w, r, host)
 		return
 	}
-	if g.pending[host] {
+	table := g.routes.Load()
+	if table.pending[host] {
 		reject(w, http.StatusServiceUnavailable)
 		return
 	}
-	app := g.hosts[host]
+	app := table.hosts[host]
 	if app == nil {
-		reject(w, g.unknownHostStatus)
+		reject(w, table.unknownHostStatus)
 		return
 	}
 	if !safePath(r.URL) {
@@ -195,7 +241,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") == scheme+"://"+r.Host {
 			r.Header.Set("Origin", app.config.UpstreamOrigin())
 		}
-		app.sso.ServeHTTP(w, r)
+		app.sso.ServeHTTP(w, withUser(r, user))
 	}
 }
 
@@ -270,7 +316,7 @@ func (g *Gateway) clientToken(w http.ResponseWriter, r *http.Request, app *appPr
 	}
 	if user != "" {
 		g.forwardClientToken(r, app, scheme)
-		app.sso.ServeHTTP(w, r)
+		app.sso.ServeHTTP(w, withUser(r, user))
 		return
 	}
 	// A ?token= value is never a credential, and it must not be reflected
@@ -332,6 +378,17 @@ func safePath(target *url.URL) bool {
 	return !strings.Contains(escaped, "%2f") && !strings.Contains(escaped, "%5c")
 }
 
+type verifiedUserKey struct{}
+
+func withUser(r *http.Request, user string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), verifiedUserKey{}, user))
+}
+
+func userFromContext(ctx context.Context) string {
+	user, _ := ctx.Value(verifiedUserKey{}).(string)
+	return user
+}
+
 type upstreamTransport struct {
 	app  *appProxy
 	mode string
@@ -340,6 +397,16 @@ type upstreamTransport struct {
 func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	app := t.app
 	if t.mode != "sso" {
+		return t.send(req)
+	}
+	if name := app.config.Auth.ForwardUserHeader; name != "" {
+		user := userFromContext(req.Context())
+		if user == "" {
+			return textResponse(req, http.StatusUnauthorized), nil
+		}
+		req.Header.Set(name, user)
+	}
+	if app.config.Auth.Type == "none" {
 		return t.send(req)
 	}
 	if app.session != nil {
@@ -451,7 +518,7 @@ func (app *appProxy) reverseProxy(mode string) *httputil.ReverseProxy {
 				if app.config.Auth.Type == "header" {
 					headers = append(headers, app.config.Auth.Header)
 				}
-				if slices.Contains([]string{"bearer", "basic", "api_login"}, app.config.Auth.Type) {
+				if slices.Contains([]string{"bearer", "basic", "api_login", "none"}, app.config.Auth.Type) {
 					headers = append(headers, "Authorization")
 				}
 				for name := range p.Out.Header {

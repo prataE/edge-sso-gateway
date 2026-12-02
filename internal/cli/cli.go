@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/prataE/edge-sso-gateway/internal/admin"
 	"github.com/prataE/edge-sso-gateway/internal/auth"
 	"github.com/prataE/edge-sso-gateway/internal/config"
 	"github.com/prataE/edge-sso-gateway/internal/control"
@@ -186,6 +187,17 @@ func serve(file, dir, socket string) error {
 		return err
 	}
 	defer closeControl()
+	if cfg.Admin != nil {
+		adminSrv, err := admin.New(cfg, gateway, store, rt, logger)
+		if err != nil {
+			return err
+		}
+		closeAdmin, err := adminSrv.Start(ctx)
+		if err != nil {
+			return err
+		}
+		defer closeAdmin()
+	}
 	server := &http.Server{
 		Handler: gateway, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second,
 		ErrorLog: log.New(io.Discard, "", 0),

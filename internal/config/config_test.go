@@ -109,3 +109,71 @@ func TestProxyAddressConfiguration(t *testing.T) {
 		t.Fatal("incorrect trusted networks")
 	}
 }
+
+func TestManagedRegistryValidation(t *testing.T) {
+	for _, h := range []string{"Remote-User", "X-Auth-User", "X-Forwarded-User"} {
+		if err := (Auth{Type: "none", ForwardUserHeader: h}).compile(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, a := range []Auth{{Type: "none", CredentialRef: "ref"}, {Type: "none", ForwardUserHeader: "Authorization"}} {
+		if a.compile() == nil {
+			t.Fatal("invalid credentialless auth accepted")
+		}
+	}
+	p := filepath.Join(t.TempDir(), "apps.json")
+	if err := os.WriteFile(p, []byte(`{"version":1,"applications":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text := "version: 1\nlisten: 127.0.0.1:18082\napps_file: " + filepath.ToSlash(p) + "\n"
+	base, err := fromString(t, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fromString(t, text+"applications: []\n"); err == nil {
+		t.Fatal("inline registry accepted")
+	}
+	app := App{ID: "one", Domain: "one.example.test", Upstream: "http://127.0.0.1:8080", Auth: Auth{Type: "bearer", CredentialRef: "First"}, Routes: []Route{{Path: "/**", Mode: "sso"}}}
+	next := app
+	next.ID = "two"
+	next.Domain = "two.example.test"
+	next.Auth.CredentialRef = "first"
+	if _, err = CompileDynamic(base, []App{app, next}, nil); err == nil {
+		t.Fatal("duplicate credential accepted")
+	}
+	for _, addr := range []string{"127.0.0.1:18089", "100.64.12.34:18089", "0.0.0.0:18089", "192.0.2.50:18089"} {
+		a := AdminConfig{Listen: addr, TokenFile: p, AllowedDomainSuffix: ".example.test"}
+		err := a.compile(p, "127.0.0.1:18082", nil)
+		if (err == nil) != (strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "100.")) {
+			t.Fatalf("unexpected listener policy: %s: %v", addr, err)
+		}
+	}
+	a := AdminConfig{Listen: "127.0.0.1:18089", TokenFile: p, AllowedDomainSuffix: ".example.test", ReservedDomains: []string{"relay.example.test"}}
+	if err = a.compile(p, base.Listen, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a.CheckAppPolicy(app, "", base.Listen, false) == nil {
+		t.Fatal("empty allowlist allowed upstream")
+	}
+	a.AllowedUpstreams = []UpstreamRule{{Scheme: "https", CIDR: "127.0.0.1/32", Ports: []int{14447, 18082}, RequireMatchingSNIHost: true}}
+	if err = a.compile(p, base.Listen, nil); err != nil {
+		t.Fatal(err)
+	}
+	app.Upstream = "https://127.0.0.1:14447"
+	app.UpstreamHost = app.Domain
+	app.UpstreamTLSServerName = app.Domain
+	if err = a.CheckAppPolicy(app, "", base.Listen, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []func(*App){
+		func(x *App) { x.Upstream = "https://127.0.0.1:18082" }, func(x *App) { x.Upstream = "https://169.254.169.254" }, func(x *App) { x.Upstream = "https://backend.example.test" },
+		func(x *App) { x.UpstreamTLSServerName = "relay.example.test" }, func(x *App) { x.Domain = "relay.example.test" },
+		func(x *App) { x.Routes = append([]Route{{Path: "/open", Mode: "public"}}, x.Routes...) }, func(x *App) { x.Routes = append([]Route{{Path: "/open", Mode: "passthrough"}}, x.Routes...) },
+	} {
+		bad := app
+		edit(&bad)
+		if a.CheckAppPolicy(bad, "", base.Listen, false) == nil {
+			t.Fatal("invalid upstream or routing policy accepted")
+		}
+	}
+}

@@ -107,7 +107,7 @@ func (g *Gateway) handleCallback(w http.ResponseWriter, r *http.Request, host st
 			return
 		}
 		authCookie(w, flowCookie, "", -1)
-		app := g.hosts[f.Domain]
+		app := g.routes.Load().hosts[f.Domain]
 		code := q.Get("code")
 		if app == nil || app.config.ID != f.App || code == "" || len(code) > 4096 || (!o.cfg.SharedCallback && (host != f.Domain || !bound(cookieValue(r, browserCookie), f.Browser))) {
 			reject(w, 403)
@@ -256,7 +256,7 @@ func (g *Gateway) oidcRequest(w http.ResponseWriter, r *http.Request, app *appPr
 	if s, ok := o.sessions.Get(id, app.config.ID, app.config.Domain); ok && g.allowed(s, app) && g.refreshSession(r.Context(), id, app) {
 		o.sessions.Touch(id)
 		g.forwardClientToken(r, app, scheme)
-		app.sso.ServeHTTP(w, r)
+		app.sso.ServeHTTP(w, withUser(r, s.User))
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

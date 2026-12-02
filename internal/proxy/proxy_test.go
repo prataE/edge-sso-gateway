@@ -594,3 +594,77 @@ func TestStripQueryPreservesComboURL(t *testing.T) {
 		})
 	}
 }
+
+func TestCredentiallessAuthAndConcurrentReload(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Auth-User") != "admin" || r.Header.Get("Remote-User") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("unexpected upstream identity headers")
+		}
+		if r.URL.Path == "/hold" {
+			close(entered)
+			<-release
+		}
+		w.WriteHeader(200)
+	}))
+	defer upstream.Close()
+	base := &config.Config{AppsFile: t.TempDir(), UnknownHostStatus: 404, Identity: config.Identity{Header: "Remote-User", AllowedUsers: []string{"admin"}}}
+	app := config.App{ID: "app", Domain: "app.example.test", Upstream: upstream.URL, Auth: config.Auth{Type: "none", ForwardUserHeader: "X-Auth-User"}, Routes: []config.Route{{Path: "/**", Mode: "sso"}}}
+	initial, err := config.CompileDynamic(base, []config.App{app}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := config.CompileDynamic(base, nil, []string{app.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := New(initial, nil, testLogger(), Transport())
+	req := func(path, peer string) int {
+		r := httptest.NewRequest("GET", "http://"+app.Domain+path, nil)
+		r.RemoteAddr = peer
+		r.Header.Set("Remote-User", "admin")
+		r.Header.Set("X-Auth-User", "spoof")
+		r.Header.Set("Authorization", "Bearer untrusted")
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := req("/", "192.0.2.2:1234"); got != 401 {
+		t.Fatalf("untrusted identity got %d", got)
+	}
+	done := make(chan int, 1)
+	go func() { done <- req("/hold", "127.0.0.1:1234") }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("proxy never entered upstream")
+	}
+	if err = g.Reload(pending); err != nil {
+		close(release)
+		t.Fatal(err)
+	}
+	got := req("/", "127.0.0.1:1234")
+	close(release)
+	if got != 503 || <-done != 200 {
+		t.Fatal("reload interrupted existing request or did not switch route")
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; i < 20; i++ {
+			r := req("/", "127.0.0.1:1234")
+			if r != 200 && r != 503 {
+				t.Errorf("unexpected status %d", r)
+			}
+		}
+	})
+	for i := 0; i < 20; i++ {
+		if err = g.Reload(initial); err != nil {
+			t.Error(err)
+		}
+		if err = g.Reload(pending); err != nil {
+			t.Error(err)
+		}
+	}
+	wg.Wait()
+}

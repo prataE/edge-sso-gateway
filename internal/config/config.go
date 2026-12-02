@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,12 +20,14 @@ import (
 )
 
 type Config struct {
-	Version           int      `yaml:"version"`
-	Listen            string   `yaml:"listen"`
-	Identity          Identity `yaml:"identity"`
-	Applications      []App    `yaml:"applications"`
-	PendingDomains    []string `yaml:"pending_domains"`
-	UnknownHostStatus int      `yaml:"unknown_host_status"`
+	Admin             *AdminConfig `yaml:"admin"`
+	AppsFile          string       `yaml:"apps_file"`
+	Version           int          `yaml:"version"`
+	Listen            string       `yaml:"listen"`
+	Identity          Identity     `yaml:"identity"`
+	Applications      []App        `yaml:"applications"`
+	PendingDomains    []string     `yaml:"pending_domains"`
+	UnknownHostStatus int          `yaml:"unknown_host_status"`
 }
 
 type Identity struct {
@@ -38,62 +41,63 @@ type Identity struct {
 }
 
 type App struct {
-	UpstreamTLSServerName string   `yaml:"upstream_tls_server_name"`
-	UpstreamHost          string   `yaml:"upstream_host"`
-	AllowedUsers          []string `yaml:"allowed_users"`
-	AllowedGroups         []string `yaml:"allowed_groups"`
-	OIDCDeviceTokenCompat bool     `yaml:"oidc_device_token_compat"`
-	ID                    string   `yaml:"id"`
-	Domain                string   `yaml:"domain"`
-	Upstream              string   `yaml:"upstream"`
-	Origin                *url.URL `yaml:"-"`
-	Auth                  Auth     `yaml:"auth"`
-	StripQuery            []string `yaml:"strip_query"`
-	StripSSOHeaders       []string `yaml:"strip_sso_headers"`
-	LoginURL              string   `yaml:"login_url"`
-	TokenPassthroughPaths []string `yaml:"token_passthrough_paths"`
-	Test                  Check    `yaml:"test"`
-	Routes                []Route  `yaml:"routes"`
+	UpstreamTLSServerName string   `yaml:"upstream_tls_server_name" json:"upstream_tls_server_name,omitempty"`
+	UpstreamHost          string   `yaml:"upstream_host" json:"upstream_host,omitempty"`
+	AllowedUsers          []string `yaml:"allowed_users" json:"allowed_users,omitempty"`
+	AllowedGroups         []string `yaml:"allowed_groups" json:"allowed_groups,omitempty"`
+	OIDCDeviceTokenCompat bool     `yaml:"oidc_device_token_compat" json:"oidc_device_token_compat,omitempty"`
+	ID                    string   `yaml:"id" json:"id,omitempty"`
+	Domain                string   `yaml:"domain" json:"domain,omitempty"`
+	Upstream              string   `yaml:"upstream" json:"upstream,omitempty"`
+	Origin                *url.URL `yaml:"-" json:"-,omitempty"`
+	Auth                  Auth     `yaml:"auth" json:"auth,omitempty"`
+	StripQuery            []string `yaml:"strip_query" json:"strip_query,omitempty"`
+	StripSSOHeaders       []string `yaml:"strip_sso_headers" json:"strip_sso_headers,omitempty"`
+	LoginURL              string   `yaml:"login_url" json:"login_url,omitempty"`
+	TokenPassthroughPaths []string `yaml:"token_passthrough_paths" json:"token_passthrough_paths,omitempty"`
+	Test                  Check    `yaml:"test" json:"test,omitempty"`
+	Routes                []Route  `yaml:"routes" json:"routes,omitempty"`
 }
 
 type Auth struct {
-	Type                   string       `yaml:"type"`
-	CredentialRef          string       `yaml:"credential_ref"`
-	Cookie                 string       `yaml:"cookie"`
-	Header                 string       `yaml:"header"`
-	CaptureCookies         []string     `yaml:"capture_cookies"`
-	BrowserCookieAllowlist []string     `yaml:"browser_cookie_allowlist"`
-	Login                  *Login       `yaml:"login"`
-	Verify                 *Check       `yaml:"verify"`
-	Refresh                *Check       `yaml:"refresh"`
-	Invalidation           Invalidation `yaml:"invalidation"`
-	LogoutPaths            []string     `yaml:"logout_paths"`
+	ForwardUserHeader      string       `yaml:"forward_user_header" json:"forward_user_header,omitempty"`
+	Type                   string       `yaml:"type" json:"type,omitempty"`
+	CredentialRef          string       `yaml:"credential_ref" json:"credential_ref,omitempty"`
+	Cookie                 string       `yaml:"cookie" json:"cookie,omitempty"`
+	Header                 string       `yaml:"header" json:"header,omitempty"`
+	CaptureCookies         []string     `yaml:"capture_cookies" json:"capture_cookies,omitempty"`
+	BrowserCookieAllowlist []string     `yaml:"browser_cookie_allowlist" json:"browser_cookie_allowlist,omitempty"`
+	Login                  *Login       `yaml:"login" json:"login,omitempty"`
+	Verify                 *Check       `yaml:"verify" json:"verify,omitempty"`
+	Refresh                *Check       `yaml:"refresh" json:"refresh,omitempty"`
+	Invalidation           Invalidation `yaml:"invalidation" json:"invalidation,omitempty"`
+	LogoutPaths            []string     `yaml:"logout_paths" json:"logout_paths,omitempty"`
 }
 
 type Login struct {
 	Check    `yaml:",inline"`
-	BodyType string            `yaml:"body_type"`
-	Body     map[string]string `yaml:"body"`
-	Mode     string            `yaml:"mode"`
+	BodyType string            `yaml:"body_type" json:"body_type,omitempty"`
+	Body     map[string]string `yaml:"body" json:"body,omitempty"`
+	Mode     string            `yaml:"mode" json:"mode,omitempty"`
 }
 
 type Check struct {
-	Method     string         `yaml:"method"`
-	Path       string         `yaml:"path"`
-	Status     int            `yaml:"status"`
-	JSONEquals map[string]any `yaml:"json_equals"`
+	Method     string         `yaml:"method" json:"method,omitempty"`
+	Path       string         `yaml:"path" json:"path,omitempty"`
+	Status     int            `yaml:"status" json:"status,omitempty"`
+	JSONEquals map[string]any `yaml:"json_equals" json:"json_equals,omitempty"`
 }
 
 type Invalidation struct {
-	JSONEquals    map[string]any `yaml:"json_equals"`
-	RedirectPaths []string       `yaml:"redirect_paths"`
+	JSONEquals    map[string]any `yaml:"json_equals" json:"json_equals,omitempty"`
+	RedirectPaths []string       `yaml:"redirect_paths" json:"redirect_paths,omitempty"`
 }
 
 type Route struct {
-	Path    string   `yaml:"path"`
-	Regex   string   `yaml:"path_regex"`
-	Methods []string `yaml:"methods"`
-	Mode    string   `yaml:"mode"`
+	Path    string   `yaml:"path" json:"path,omitempty"`
+	Regex   string   `yaml:"path_regex" json:"path_regex,omitempty"`
+	Methods []string `yaml:"methods" json:"methods,omitempty"`
+	Mode    string   `yaml:"mode" json:"mode,omitempty"`
 	pattern *regexp.Regexp
 }
 
@@ -117,18 +121,48 @@ func Load(name string) (*Config, error) {
 	}
 	host, port, err := net.SplitHostPort(cfg.Listen)
 	n, _ := strconv.Atoi(port)
-	if cfg.Version != 1 || err != nil || !net.ParseIP(host).IsLoopback() || n < 1 || n > 65535 || len(cfg.Applications) == 0 {
-		return nil, errors.New("require version 1, a loopback IP and port, and at least one application")
+	if cfg.Version != 1 || err != nil || !net.ParseIP(host).IsLoopback() || n < 1 || n > 65535 {
+		return nil, errors.New("require version 1 and a loopback IP and port")
 	}
 	if err := cfg.Identity.compile(); err != nil {
 		return nil, err
 	}
+	if cfg.Admin != nil {
+		if err := cfg.Admin.compile(cfg.AppsFile, cfg.Listen, cfg.Identity.OIDC); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.AppsFile != "" {
+		if !filepath.IsAbs(cfg.AppsFile) || cfg.Applications != nil || cfg.PendingDomains != nil {
+			return nil, errors.New("apps_file must be absolute and exclusive of inline routes")
+		}
+		doc, err := loadApps(cfg.AppsFile)
+		if err != nil {
+			return nil, err
+		}
+		return CompileDynamic(&cfg, doc.Applications, doc.PendingDomains)
+	}
+	if len(cfg.Applications) == 0 {
+		return nil, errors.New("at least one application required")
+	}
+	return compileRoutes(&cfg)
+}
+
+func compileRoutes(cfg *Config) (*Config, error) {
+	refs := make(map[string]bool)
 	hosts, ids := make(map[string]bool), make(map[string]bool)
 	for i := range cfg.Applications {
 		app := &cfg.Applications[i]
 		app.Domain = strings.ToLower(app.Domain)
 		if !ValidRef(app.ID) || !validHost(app.Domain) || ids[app.ID] || hosts[app.Domain] {
 			return nil, fmt.Errorf("application %d has an invalid or duplicate id or domain", i+1)
+		}
+		if cfg.AppsFile != "" && app.Auth.Type != "none" {
+			ref := strings.ToLower(app.Auth.CredentialRef)
+			if refs[ref] {
+				return nil, errors.New("duplicate application credential reference")
+			}
+			refs[ref] = true
 		}
 		ids[app.ID], hosts[app.Domain] = true, true
 		if err := app.compile(); err != nil {
@@ -151,7 +185,7 @@ func Load(name string) (*Config, error) {
 		}
 		cfg.PendingDomains[i], hosts[domain] = domain, true
 	}
-	return &cfg, nil
+	return cfg, nil
 }
 
 func validHost(host string) bool {
@@ -293,7 +327,24 @@ func (app *App) compile() error {
 	return app.Auth.compile()
 }
 
+func userHeaderAllowed(name string) bool {
+	switch strings.ToLower(name) {
+	case "remote-user", "x-auth-user", "x-forwarded-user":
+		return true
+	}
+	return false
+}
+
 func (a Auth) compile() error {
+	if a.ForwardUserHeader != "" && !userHeaderAllowed(a.ForwardUserHeader) {
+		return errors.New("invalid forwarded user header")
+	}
+	if a.Type == "none" {
+		if a.CredentialRef != "" || a.Cookie != "" || a.Header != "" || a.Login != nil || a.Verify != nil || a.Refresh != nil || len(a.CaptureCookies) != 0 || len(a.BrowserCookieAllowlist) != 0 || len(a.LogoutPaths) != 0 || len(a.Invalidation.JSONEquals) != 0 || len(a.Invalidation.RedirectPaths) != 0 {
+			return errors.New("none authentication cannot use backend credentials or sessions")
+		}
+		return nil
+	}
 	if !ValidRef(a.CredentialRef) {
 		return errors.New("invalid credential reference")
 	}

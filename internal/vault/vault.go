@@ -15,6 +15,7 @@ import (
 	"sort"
 
 	"github.com/prataE/edge-sso-gateway/internal/config"
+	"github.com/prataE/edge-sso-gateway/internal/statefile"
 )
 
 const MasterKeyEnv = "SSO_GATEWAY_MASTER_KEY"
@@ -153,4 +154,44 @@ func (s *Store) List() ([]string, error) {
 	}
 	sort.Strings(refs)
 	return refs, nil
+}
+
+// BackupRaw returns ciphertext only. It is bound to ref by AEAD.
+func (s *Store) BackupRaw(ref string) ([]byte, bool, error) {
+	if !config.ValidRef(ref) {
+		return nil, false, ErrCredential
+	}
+	data, err := statefile.ReadPrivate(filepath.Join(s.dir, ref+".enc"), 128*1024)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil || !s.validRaw(data) {
+		return nil, false, ErrCredential
+	}
+	return data, true, nil
+}
+
+func (s *Store) Has(ref string) bool {
+	_, ok, err := s.BackupRaw(ref)
+	return ok && err == nil
+}
+
+func (s *Store) validRaw(raw []byte) bool {
+	return len(raw) >= 1+s.aead.NonceSize()+s.aead.Overhead() && len(raw) <= 128*1024 && raw[0] == 1
+}
+
+func (s *Store) RestoreRaw(ref string, raw []byte) error {
+	if !config.ValidRef(ref) || !s.validRaw(raw) {
+		return ErrCredential
+	}
+	end := 1 + s.aead.NonceSize()
+	plain, err := s.aead.Open(nil, raw[1:end], raw[end:], []byte(ref))
+	clear(plain)
+	if err != nil {
+		return ErrCredential
+	}
+	if err := statefile.Write(filepath.Join(s.dir, ref+".enc"), raw, 0600); err != nil {
+		return errors.New("cannot restore credential")
+	}
+	return s.sync()
 }

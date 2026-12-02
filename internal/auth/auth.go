@@ -178,11 +178,37 @@ func (c *Client) Verify(ctx context.Context, s *State) Result {
 }
 
 func (c *Client) Test(ctx context.Context, store *vault.Store) Result {
+	if c.App.Auth.Type == "none" {
+		return c.TestWithCredential(ctx, nil)
+	}
 	data, _, err := store.Get(c.App.Auth.CredentialRef)
 	if err != nil {
 		return Result{Err: "vault: " + err.Error()}
 	}
 	defer clear(data)
+	return c.TestWithCredential(ctx, data)
+}
+
+// TestWithCredential checks a candidate without writing it to the vault.
+func (c *Client) TestWithCredential(ctx context.Context, data []byte) Result {
+	if c.App.Auth.Type == "none" {
+		check := c.App.Test
+		if check.Path == "" {
+			check = config.Check{Method: http.MethodGet, Path: "/", Status: 200}
+		}
+		req, err := http.NewRequestWithContext(ctx, check.Method, c.Endpoint(check.Path).String(), nil)
+		if err != nil {
+			return Result{Err: "invalid test request"}
+		}
+		if name := c.App.Auth.ForwardUserHeader; name != "" {
+			user := "admin"
+			if len(c.App.AllowedUsers) > 0 {
+				user = c.App.AllowedUsers[0]
+			}
+			req.Header.Set(name, user)
+		}
+		return c.do(req, nil, check)
+	}
 	if c.App.Auth.Type == "api_login" {
 		_, result := c.Login(ctx, data)
 		return result

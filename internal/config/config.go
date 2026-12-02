@@ -49,7 +49,7 @@ type App struct {
 	ID                    string   `yaml:"id" json:"id,omitempty"`
 	Domain                string   `yaml:"domain" json:"domain,omitempty"`
 	Upstream              string   `yaml:"upstream" json:"upstream,omitempty"`
-	Origin                *url.URL `yaml:"-" json:"-,omitempty"`
+	Origin                *url.URL `yaml:"-" json:"-"`
 	Auth                  Auth     `yaml:"auth" json:"auth,omitempty"`
 	StripQuery            []string `yaml:"strip_query" json:"strip_query,omitempty"`
 	StripSSOHeaders       []string `yaml:"strip_sso_headers" json:"strip_sso_headers,omitempty"`

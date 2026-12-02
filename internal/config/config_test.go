@@ -177,3 +177,26 @@ func TestManagedRegistryValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestCompiledAppsRoundTrip(t *testing.T) {
+	base := &Config{AppsFile: filepath.Join(t.TempDir(), "apps.json")}
+	apps := []App{{ID: "app", Domain: "app.example.test", Upstream: "http://127.0.0.1:8080", Auth: Auth{Type: "none"}, Routes: []Route{{Path: "/**", Mode: "sso"}}}}
+	first, err := CompileDynamic(base, apps, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Applications[0].Origin == nil {
+		t.Fatal("expected compiled origin")
+	}
+	encoded, err := MarshalApps(first.Applications, nil)
+	if err != nil || strings.Contains(string(encoded), `"-":`) {
+		t.Fatalf("invalid registry serialization: %v", err)
+	}
+	next, err := CompileDynamic(first, first.Applications, []string{"offline.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Applications) != 1 || next.Applications[0].Origin == nil || len(next.PendingDomains) != 1 || next.PendingDomains[0] != "offline.example.test" {
+		t.Fatal("registry round trip lost routing state")
+	}
+}
